@@ -1,0 +1,18 @@
+name: before-fix
+on: push
+jobs:
+  before:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: shivammathur/setup-php@v2
+        with: {php-version: '8.4', extensions: 'dom, mbstring, zip, gd, bcmath', tools: composer, coverage: none}
+      - run: composer config policy.advisories.ignore-id --json '["PKSA-2q83-1815-s24b"]' && composer update --prefer-dist --no-progress -q
+      - name: tests with the fix
+        run: vendor/bin/phpunit
+      - run: git checkout c63ef9d -- src
+      - name: new tests without the fix
+        run: vendor/bin/phpunit --filter testTextIsPrintedUnchanged || true
+      - name: other tests without the fix
+        run: vendor/bin/phpunit --filter '/^(?!.*testTextIsPrintedUnchanged)/'
