@@ -1,0 +1,37 @@
+name: kontrola
+on: push
+permissions: {contents: read}
+jobs:
+  pdf:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: {tcpdf: ['6', '7']}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: shivammathur/setup-php@v2
+        with: {php-version: '8.5', extensions: 'dom, mbstring, zip, gd, bcmath', tools: composer, coverage: none}
+      - run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils
+      - if: matrix.tcpdf == '6'
+        run: |
+          composer config policy.advisories.ignore-id --json '["PKSA-2q83-1815-s24b"]'
+          composer update --prefer-dist --no-progress -q
+      - if: matrix.tcpdf == '7'
+        run: |
+          composer require --dev "tecnickcom/tcpdf:^7.0" --update-with-all-dependencies --prefer-dist --no-progress -q
+          php vendor/tecnickcom/tc-lib-pdf-font/util/build_fonts.php > /dev/null
+      - run: composer show | grep -iE 'pdf|qr-code|phpunit/phpunit '
+      - run: php probe/gen.php out/after
+      - name: new tests with the fix
+        run: vendor/bin/phpunit --filter testTextIsPrintedUnchanged
+      - name: reference files unchanged
+        run: git diff --stat c63ef9d HEAD -- tests/TestData && vendor/bin/phpunit && git status --short tests
+      - run: git checkout c63ef9d -- src
+      - run: php probe/gen.php out/before
+      - name: new tests without the fix
+        run: vendor/bin/phpunit --filter testTextIsPrintedUnchanged || true
+      - run: bash probe/compare.sh out/before out/after report.txt; cat report.txt
+      - run: diff -r -q out/before out/after | grep -c html || true
+      - uses: actions/upload-artifact@v4
+        with: {name: 'pdf-${{ matrix.tcpdf }}', path: "out", retention-days: 5}
